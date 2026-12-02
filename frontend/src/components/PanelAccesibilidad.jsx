@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { CONTRASTES, CURSORES, TAMANOS_TEXTO, labelDe, useAccessibility } from '../context/AccessibilityContext';
 import { Acceso, CursorFlecha, TextoAa, X } from './iconos';
 
-function Grupo({ titulo, icono, valor, opciones, segmentos, activoClase, onElegir }) {
+function Grupo({ titulo, icono, valor, opciones, activoClase, onElegir }) {
   return (
     <section className="grupo-a11y" aria-label={titulo}>
       <div className="grupo-a11y-cab">
@@ -13,19 +13,19 @@ function Grupo({ titulo, icono, valor, opciones, segmentos, activoClase, onElegi
         </span>
       </div>
       <div className="segmentos" role="group" aria-label={`Elegir ${titulo.toLowerCase()}`}>
-        {opciones.map((o, i) => (
+        {opciones.map((o) => (
           <button
             key={o.id}
-            className={`segmento ${o.label === valor ? activoClase : ''}`}
+            type="button"
+            className="segmento-opcion"
             onClick={() => onElegir(o.id)}
             aria-pressed={o.label === valor}
-            aria-label={`${titulo}: ${o.label}`}
             title={o.label}
-          />
+          >
+            <span className={`segmento ${o.label === valor ? activoClase : ''}`} aria-hidden="true" />
+            <span className="segmento-etiqueta">{o.label}</span>
+          </button>
         ))}
-      </div>
-      <div className="segmento-etiquetas" aria-hidden="true">
-        {opciones.map((o) => <span key={o.id}>{o.label}</span>)}
       </div>
     </section>
   );
@@ -81,7 +81,6 @@ export default function PanelAccesibilidad({ onCerrar }) {
             icono={<CursorFlecha size={20} />}
             valor={labelDe(CURSORES, cursor)}
             opciones={CURSORES}
-            segmentos={2}
             activoClase="activo-verde"
             onElegir={(id) => set({ cursor: id })}
           />

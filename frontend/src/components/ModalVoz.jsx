@@ -2,11 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/portalApi';
 import { Check, Mic, X } from './iconos';
 
-// Búsqueda por voz real: captura PCM con Web Audio API, lo empaqueta como WAV
-// en el cliente y lo envía al backend (DeepGram es-419 + keyterms).
+// Búsqueda por voz real: el usuario presiona el micrófono para empezar, se
+// captura PCM con Web Audio API, se empaqueta como WAV en el cliente y se
+// envía al backend (DeepGram es-419 + keyterms). La captura se detiene sola
+// cuando el usuario deja de hablar (silencio de 400 ms) y lanza la búsqueda.
 // Se usa WAV en lugar de MediaRecorder/webm porque algunos navegadores
 // generan un stream webm que DeepGram rechaza como "corrupt or unsupported".
 const MAX_SEGUNDOS = 15;
+const SILENCIO_MS = 1400;
+const ESPERA_INICIAL_MS = 4000;
+const UMBRAL_VOZ = 0.02;
+const MIN_MUESTRAS_SEG = 0.3;
 
 function codificarWav(muestras, tasa) {
   const n = muestras.length;
@@ -38,7 +44,7 @@ function codificarWav(muestras, tasa) {
 }
 
 export default function ModalVoz({ onCerrar, onResultado }) {
-  const [fase, setFase] = useState('permiso'); // permiso | grabando | enviando | confirmando | error
+  const [fase, setFase] = useState('listo'); // listo | permiso | grabando | enviando | confirmando | error
   const [texto, setTexto] = useState('');
   const [segundos, setSegundos] = useState(0);
   const [progreso, setProgreso] = useState(0);
@@ -48,6 +54,10 @@ export default function ModalVoz({ onCerrar, onResultado }) {
   const timersRef = useRef([]);
   const vivoRef = useRef(true);
   const grabandoRef = useRef(false);
+  const iniciandoRef = useRef(false);
+  const habloRef = useRef(false);
+  const silencioRef = useRef(0);
+  const muestrasRef = useRef(0);
   const ctxRef = useRef(null);
   const streamRef = useRef(null);
   const procRef = useRef(null);
@@ -73,9 +83,10 @@ export default function ModalVoz({ onCerrar, onResultado }) {
     apagarAudio();
   };
 
+  // El modal no inicia la captura solo: espera a que el usuario presione el
+  // botón del micrófono. Escape cierra el diálogo sin salir del teclado.
   useEffect(() => {
     vivoRef.current = true;
-    iniciar();
     const key = (e) => { if (e.key === 'Escape') onCerrar(); };
     window.addEventListener('keydown', key);
     return () => {
@@ -88,17 +99,21 @@ export default function ModalVoz({ onCerrar, onResultado }) {
 
   const fallar = (mensaje) => {
     if (!vivoRef.current) return;
+    iniciandoRef.current = false;
     limpiar();
     setError(mensaje);
     setFase('error');
   };
 
   const iniciar = async () => {
+    if (iniciandoRef.current || grabandoRef.current) return;
+    iniciandoRef.current = true;
     setError('');
     setTexto('');
     setSegundos(0);
     setProgreso(0);
     setAviso('');
+    setFase('permiso');
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -109,6 +124,7 @@ export default function ModalVoz({ onCerrar, onResultado }) {
       return;
     }
     if (!vivoRef.current) {
+      iniciandoRef.current = false;
       stream.getTracks().forEach((tr) => tr.stop());
       return;
     }
@@ -122,6 +138,7 @@ export default function ModalVoz({ onCerrar, onResultado }) {
       return;
     }
     if (!vivoRef.current || ctx.state === 'closed') {
+      iniciandoRef.current = false;
       stream.getTracks().forEach((tr) => tr.stop());
       if (ctx.state !== 'closed') ctx.close();
       return;
@@ -133,11 +150,29 @@ export default function ModalVoz({ onCerrar, onResultado }) {
     silencio.gain.value = 0;
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     pcmRef.current = [];
+    muestrasRef.current = 0;
+    habloRef.current = false;
+    silencioRef.current = 0;
     tasaRef.current = ctx.sampleRate;
     const maxMuestras = (MAX_SEGUNDOS + 5) * tasaRef.current;
     proc.onaudioprocess = (e) => {
-      if (!grabandoRef.current || pcmRef.current.reduce((a, c) => a + c.length, 0) >= maxMuestras) return;
-      pcmRef.current.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      if (!grabandoRef.current) return;
+      if (muestrasRef.current >= maxMuestras) return;
+      const datos = e.inputBuffer.getChannelData(0);
+      pcmRef.current.push(new Float32Array(datos));
+      muestrasRef.current += datos.length;
+      // Detección simple de actividad de voz: cuando ya hubo voz y luego
+      // pasan 400 ms seguidos por debajo del umbral, se cierra la captura.
+      let suma = 0;
+      for (let i = 0; i < datos.length; i += 1) suma += datos[i] * datos[i];
+      const rms = Math.sqrt(suma / datos.length);
+      if (rms > UMBRAL_VOZ) {
+        habloRef.current = true;
+        silencioRef.current = 0;
+      } else if (habloRef.current) {
+        silencioRef.current += (datos.length / ctx.sampleRate) * 1000;
+        if (silencioRef.current >= SILENCIO_MS) finalizar();
+      }
     };
     fuente.connect(proc);
     proc.connect(silencio);
@@ -146,38 +181,37 @@ export default function ModalVoz({ onCerrar, onResultado }) {
     streamRef.current = stream;
     ctxRef.current = ctx;
     grabandoRef.current = true;
+    iniciandoRef.current = false;
     inicioRef.current = Date.now();
     setFase('grabando');
 
     const tick = setInterval(() => {
-      setSegundos((s) => {
-        if (s + 1 >= MAX_SEGUNDOS) {
-          clearInterval(tick);
-          detener();
-        }
-        return s + 1;
-      });
-    }, 1000);
+      const transcurridos = Date.now() - inicioRef.current;
+      setSegundos(Math.floor(transcurridos / 1000));
+      if (!habloRef.current && transcurridos >= ESPERA_INICIAL_MS) {
+        finalizar('No se detectó voz en 4 segundos. Presiona el micrófono y vuelve a intentarlo.');
+        return;
+      }
+      if (transcurridos >= MAX_SEGUNDOS * 1000) finalizar();
+    }, 250);
     timersRef.current.push(tick);
   };
 
-  const detener = () => {
-    // Menos de 1 segundo no da material suficiente para transcribir.
-    if (Date.now() - inicioRef.current < 1000) {
-      setAviso('Habla un poco más… (al menos 1 segundo)');
-      const t = setTimeout(() => setAviso(''), 2200);
-      timersRef.current.push(t);
-      return;
-    }
+  const finalizar = (motivo) => {
+    if (!grabandoRef.current) return;
+    grabandoRef.current = false;
     timersRef.current.forEach((t) => { clearTimeout(t); clearInterval(t); });
     timersRef.current = [];
-    grabandoRef.current = false;
     const partes = pcmRef.current;
     const tasa = tasaRef.current;
+    const huboVoz = habloRef.current;
     apagarAudio();
-    const total = partes.reduce((a, c) => a + c.length, 0);
-    if (total < tasa / 2) {
-      fallar('La grabación fue demasiado corta. Inténtalo de nuevo hablando durante 1–3 segundos.');
+    const total = muestrasRef.current;
+    pcmRef.current = [];
+    muestrasRef.current = 0;
+    if (!huboVoz || total < tasa * MIN_MUESTRAS_SEG) {
+      setAviso(motivo || 'No se detectó voz. Presiona el micrófono y vuelve a intentarlo.');
+      setFase('listo');
       return;
     }
     const muestras = new Float32Array(total);
@@ -219,6 +253,9 @@ export default function ModalVoz({ onCerrar, onResultado }) {
     }
   };
 
+  const grabando = fase === 'grabando';
+  const listo = fase === 'listo';
+
   return (
     <div className="velo" role="dialog" aria-modal="true" aria-label="Búsqueda por voz" onClick={onCerrar}>
       <div className="modal-voz" onClick={(e) => e.stopPropagation()}>
@@ -229,11 +266,15 @@ export default function ModalVoz({ onCerrar, onResultado }) {
           </button>
         </div>
 
-        <div className="ondas" aria-hidden="true">
+        <div className={`ondas ${grabando ? 'activa' : ''}`}>
           <div className="onda">
             <div className="onda onda-2">
-              {fase === 'grabando' ? (
-                <button className="mic-centro" onClick={detener} aria-label="Detener y buscar">
+              {grabando ? (
+                <button type="button" className="mic-centro" onClick={finalizar} aria-label="Detener y buscar ahora">
+                  <Mic size={30} />
+                </button>
+              ) : listo ? (
+                <button type="button" className="mic-centro" onClick={iniciar} aria-label="Comenzar a escuchar">
                   <Mic size={30} />
                 </button>
               ) : (
@@ -246,11 +287,22 @@ export default function ModalVoz({ onCerrar, onResultado }) {
         </div>
 
         <div className="transcripcion" aria-live="polite">
+          {listo && (
+            <>
+              <span className="estado">LISTO PARA ESCUCHAR</span>
+              <span className="pista">Presiona el botón del micrófono y habla. La búsqueda se hará sola cuando dejes de hablar.</span>
+            </>
+          )}
           {fase === 'permiso' && <span className="estado">SOLICITANDO MICRÓFONO…</span>}
-          {fase === 'grabando' && <span className="estado">ESCUCHANDO… {segundos}s (toca el micrófono para buscar)</span>}
+          {grabando && (
+            <>
+              <span className="estado">ESCUCHANDO… {segundos}s</span>
+              <span className="pista">Empieza a hablar en los primeros 4 s. La búsqueda se hará sola tras 1,4 s de silencio.</span>
+            </>
+          )}
           {aviso && <span className="estado" role="status">{aviso}</span>}
           {fase === 'enviando' && <span className="estado">TRANSCRIBIENDO…</span>}
-          {fase === 'confirmando' && <span className="estado">ESCUCHANDO…</span>}
+          {fase === 'confirmando' && <span className="estado">ENTENDIDO</span>}
           {texto && <blockquote>“{texto}”</blockquote>}
           {fase === 'error' && <span className="estado">ERROR</span>}
         </div>
@@ -275,6 +327,12 @@ export default function ModalVoz({ onCerrar, onResultado }) {
         )}
 
         <div className="acciones-modal">
+          {listo && (
+            <button className="btn-primario" onClick={iniciar}>Empezar a hablar</button>
+          )}
+          {grabando && (
+            <button className="btn-primario" onClick={finalizar}>Buscar ahora</button>
+          )}
           <button className="btn-texto" onClick={onCerrar}>Cancelar</button>
         </div>
       </div>
