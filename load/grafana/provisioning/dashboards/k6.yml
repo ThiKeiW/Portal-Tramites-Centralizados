@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Portal Tramites
+    orgId: 1
+    folder: Pruebas de carga
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

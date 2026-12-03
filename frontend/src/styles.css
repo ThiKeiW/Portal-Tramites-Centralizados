@@ -377,7 +377,7 @@ html[data-contraste='alto'] .insignia { border: 0.0625rem solid #000; }
 .grupo-a11y-cab { display: flex; align-items: center; gap: 0.625rem; margin-bottom: 0.625rem; }
 .grupo-a11y-cab strong { font-size: 0.95rem; flex: 1; }
 .valor-actual { font-size: 0.85rem; font-weight: 700; }
-.valor-verde { color: var(--good); }
+.valor-verde { color: var(--good-ink); }
 .valor-ambar { color: var(--warn); }
 .segmentos { display: flex; gap: 0.5rem; }
 .segmento-opcion {

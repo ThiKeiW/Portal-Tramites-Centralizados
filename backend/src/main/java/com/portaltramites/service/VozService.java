@@ -46,7 +46,7 @@ public class VozService {
     private final BusquedaRepository busquedaRepository;
     private final CatalogoService catalogoService;
 
-    private final RestClient deepgramClient = RestClient.create("https://api.deepgram.com");
+    private final RestClient.Builder restClientBuilder;
 
     @Value("${deepgram.api-key:}")
     private String apiKey;
@@ -130,7 +130,7 @@ public class VozService {
 
         JsonNode respuesta;
         try {
-            respuesta = deepgramClient.post()
+            respuesta = restClientBuilder.baseUrl("https://api.deepgram.com").build().post()
                     .uri(url)
                     .header("Authorization", "Token " + apiKey)
                     .contentType(MediaType.parseMediaType(

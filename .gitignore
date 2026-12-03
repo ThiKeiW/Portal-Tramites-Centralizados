@@ -22,3 +22,19 @@ dist/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Reportes generados por las pruebas: se regeneran con `npm run report:all` y
+# `npm run report:carga`. Se conservan versionados el índice y el resumen E2E.
+/reports/*
+!/reports/index.html
+!/reports/funcionales/
+/reports/funcionales/*
+!/reports/funcionales/playwright/
+/reports/funcionales/playwright/*
+!/reports/funcionales/playwright/index.html
+!/reports/funcionales/playwright-resultados.json
+
+# Artefactos de Playwright (trazas, videos, capturas de fallos)
+reports/funcionales/playwright-artefactos/
+test-results/
+playwright-report/

@@ -17,8 +17,8 @@ export default function Navbar() {
   return (
     <header className="navbar">
       <div className="navbar-inner">
-        <button className="marca" onClick={() => navigate('/')} aria-label="Ir al inicio">
-          <span className="marca-insignia">PE</span>
+        <button className="marca" onClick={() => navigate('/')} title="Ir al inicio">
+          <span className="marca-insignia" aria-hidden="true">PE</span>
           <span>Portal Único de Trámites</span>
         </button>
         <nav className="nav-links" aria-label="Navegación principal">
