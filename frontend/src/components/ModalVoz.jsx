@@ -189,7 +189,7 @@ export default function ModalVoz({ onCerrar, onResultado }) {
       const transcurridos = Date.now() - inicioRef.current;
       setSegundos(Math.floor(transcurridos / 1000));
       if (!habloRef.current && transcurridos >= ESPERA_INICIAL_MS) {
-        finalizar('No se detectó voz. Presiona el micrófono y vuelve a intentarlo.');
+        finalizar('No se detectó voz en 4 segundos. Presiona el micrófono y vuelve a intentarlo.');
         return;
       }
       if (transcurridos >= MAX_SEGUNDOS * 1000) finalizar();
@@ -297,7 +297,7 @@ export default function ModalVoz({ onCerrar, onResultado }) {
           {grabando && (
             <>
               <span className="estado">ESCUCHANDO… {segundos}s</span>
-              <span className="pista">Empieza a hablar. La búsqueda se hará sola tras 1,5 s de silencio.</span>
+              <span className="pista">Empieza a hablar en los primeros 4 s. La búsqueda se hará sola tras 1,4 s de silencio.</span>
             </>
           )}
           {aviso && <span className="estado" role="status">{aviso}</span>}
